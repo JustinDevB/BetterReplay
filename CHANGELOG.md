@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - 2026-12-14: Adopted Scoped Commits for new commits.
+- 2026-12-14: Oversized MySQL replay saves now log one warning with the archive size and packet limit when available, instead of a stack trace.
 
 ## [1.5.2] - 2026-11-26
 
