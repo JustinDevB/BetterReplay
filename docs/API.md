@@ -258,6 +258,8 @@ Replay names must be 1-64 characters long and may not contain control characters
 
 **Returns:** A `CompletableFuture` containing an `Optional<ReplaySession>`. The optional is empty if the replay was not found, was empty/corrupted, the name was invalid, or if the parameters were null.
 
+If the recording requires a newer BetterReplay version, the optional is empty and the viewer sees the required and running versions. This applies to both file and MySQL storage.
+
 **Example:**
 
 ```java

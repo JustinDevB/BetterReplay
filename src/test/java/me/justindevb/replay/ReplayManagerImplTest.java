@@ -9,20 +9,28 @@ import me.justindevb.replay.storage.ReplayStorage;
 import me.justindevb.replay.storage.ReplayStorageType;
 import me.justindevb.replay.storage.ReplaySummary;
 import me.justindevb.replay.util.ReplayCache;
+import me.justindevb.replay.util.VersionUtil;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collection;
 import java.io.File;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -302,6 +310,48 @@ class ReplayManagerImplTest {
 
         verify(storage).loadReplayData("test");
         verify(storage, never()).loadReplay("test");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startReplay_versionMismatchShowsRequiredAndRunningVersions(boolean wrappedByStorage) {
+        Player viewer = mock(Player.class);
+        Logger logger = mock(Logger.class);
+        var mismatch = new VersionUtil.ReplayVersionMismatchException("1.5.0", "1.5.0-alpha.10");
+        Throwable cause = wrappedByStorage ? new RuntimeException("Failed to load replay: test", mismatch) : mismatch;
+        lenient().when(plugin.getLogger()).thenReturn(logger);
+        when(storage.replayExists("test")).thenReturn(CompletableFuture.completedFuture(true));
+        when(storage.loadReplayData("test")).thenReturn(CompletableFuture.failedFuture(new CompletionException(cause)));
+
+        assertTrue(manager.startReplay("test", viewer).join().isEmpty());
+
+        verify(viewer).sendMessage(componentMatching(
+                "§cThis recording requires BetterReplay v1.5.0+. You are running v1.5.0-alpha.10."));
+        verifyNoMoreInteractions(viewer);
+        verifyNoInteractions(logger);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @Timeout(value = 5, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void startReplay_unrelatedStorageFailureShowsGenericErrorAndLogsAtSevere(boolean cyclicCauseChain) {
+        Player viewer = mock(Player.class);
+        Logger logger = mock(Logger.class);
+        SQLException sqlFailure = new SQLException("Connection lost");
+        RuntimeException storageFailure = new RuntimeException("Failed to load replay: test", sqlFailure);
+        if (cyclicCauseChain) {
+            sqlFailure.initCause(storageFailure);
+        }
+        CompletionException failure = new CompletionException(storageFailure);
+        when(plugin.getLogger()).thenReturn(logger);
+        when(storage.replayExists("test")).thenReturn(CompletableFuture.completedFuture(true));
+        when(storage.loadReplayData("test")).thenReturn(CompletableFuture.failedFuture(failure));
+
+        assertTrue(manager.startReplay("test", viewer).join().isEmpty());
+
+        verify(viewer).sendMessage(componentMatching("§cFailed to start replay: test"));
+        verifyNoMoreInteractions(viewer);
+        verify(logger).log(Level.SEVERE, "Failed to start replay: test", failure);
     }
 
     @Test
