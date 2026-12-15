@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- 2026-12-14: Documented the repository workflow for contributions, stable releases, hotfixes, and branch synchronization.
+
+### Changed
+- 2026-12-14: Adopted Scoped Commits for new commits.
+
 ## [1.5.2] - 2026-11-26
 
 GitHub published `v1.5.2` as a stable release. Only `1.5.2-alpha.1` was published on Modrinth.

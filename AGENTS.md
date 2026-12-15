@@ -115,18 +115,20 @@ Follow them every time code, documentation, or configuration is added or changed
 
 ## Commit messages
 
-Use the Conventional Commits style:
+Use [Scoped Commits](https://scopedcommits.com/) for new commits:
 
-```
-<type>(<scope>): <short summary>
+```text
+<scope>: <short description>
 
 [optional body]
+
+[optional trailers]
 ```
 
-Common types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`.
+Use the subsystem or area affected as the scope, such as `recording`, `playback`, `storage`, `api`, or `docs`. Start the description with a verb. Git-generated merge and revert messages and release merge titles may keep their usual format.
 
 Examples:
-- `feat(recording): add HeldItemChange event for slot tracking`
-- `fix(playback): prevent controls activating on entity click`
-- `docs(api): document deleteRecording method`
-- `test(timeline): add regression for backward-compat deserialization`
+- `recording: add HeldItemChange event for slot tracking`
+- `playback: prevent controls activating on entity click`
+- `api: document deleteRecording method`
+- `timeline: test backwards-compatible deserialization`
