@@ -25,7 +25,6 @@ public class MySQLReplayStorage implements ReplayStorage {
                    CASE WHEN OCTET_LENGTH(data) <= ? THEN data ELSE NULL END AS data
             FROM replays WHERE name=?
             """;
-
     private final DataSource dataSource;
     private final Replay replay;
     private final ReplayStorageCodec saveCodec;
@@ -190,6 +189,10 @@ public class MySQLReplayStorage implements ReplayStorage {
                 ps.executeUpdate();
 
             } catch (Exception e) {
+                ReplayStoragePacketLimitException packetLimitException = ReplayStoragePacketLimitException.fromPacketTooBig(e);
+                if (packetLimitException != null) {
+                    throw packetLimitException;
+                }
                 throw new RuntimeException(e);
             }
         });

@@ -34,6 +34,7 @@ import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -220,6 +221,20 @@ class MySQLReplayStorageTest {
         assertEquals(3, replayData.timeline().size());
         assertTrue(replayData.chunkData().hasChunkData());
         assertTrue(replayData.chunkData().regionEntries().containsKey("chunks/world/r.0.0.brregion"));
+    }
+
+    @Test
+    void saveReplay_whenMySqlPacketIsTooLarge_throwsFriendlyLimitException() throws Exception {
+        when(saveStatement.executeUpdate()).thenThrow(new SQLException(
+                "Packet for query is too large (17,704,403 > 16,777,216). You can change this value on the server by setting the 'max_allowed_packet' variable."));
+
+        java.util.concurrent.CompletionException thrown = assertThrows(java.util.concurrent.CompletionException.class,
+                () -> storage.saveReplay("oversized", sampleTimeline()).join());
+
+        assertTrue(thrown.getCause() instanceof ReplayStoragePacketLimitException);
+        assertEquals(
+                "replay archive size 16.88 MiB exceeds the MySQL max_allowed_packet limit of 16.00 MiB. Increase max_allowed_packet on the database server or use file storage.",
+                thrown.getCause().getMessage());
     }
 
     @Test
@@ -475,7 +490,6 @@ class MySQLReplayStorageTest {
                 new TimelineEvent.PlayerQuit(10, "uuid-1")
         );
     }
-
     private void givenReplayData(byte[] data) throws Exception {
         when(selectResultSet.getLong("data_size")).thenReturn((long) data.length);
         when(selectResultSet.getBlob("data")).thenReturn(null);
@@ -488,4 +502,5 @@ class MySQLReplayStorageTest {
         }
         return throwable;
     }
+
 }
