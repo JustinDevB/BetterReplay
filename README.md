@@ -135,13 +135,9 @@ A full history of changes, additions, and fixes is tracked in [CHANGELOG.md](CHA
 
 Typical contribution flow:
 
-1. Fork the repository
-2. Add upstream remote
-3. Create a feature branch
-4. Implement and test changes
-5. Open a pull request
+1. Fork the repository and add the original repository as the `upstream` remote.
+2. Create a feature branch from `upstream/dev` and implement and test your changes.
+3. Add a dated entry describing your change under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md#unreleased).
+4. Push the branch to your fork and open a pull request against `dev` in the upstream repository.
 
-Example branch naming:
-- fix/...
-- feat/...
-- docs/...
+Use branch names such as `fix/...`, `feat/...`, or `docs/...`. See the [repository workflow](docs/REPOSITORY_WORKFLOW.md) for commit message guidance, planned releases, stable hotfixes, and branch synchronization.
