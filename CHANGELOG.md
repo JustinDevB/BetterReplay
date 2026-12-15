@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 2026-12-14: Adopted Scoped Commits for new commits.
 - 2026-12-14: Oversized MySQL replay saves now log one warning with the archive size and packet limit when available, instead of a stack trace.
 
+### Deprecated
+- 2026-12-14: Legacy LZ4 `.br` archives remain readable in BetterReplay 1.x; decoding will be removed in 2.0 for file and MySQL storage. No conversion tool is planned ([#99](https://github.com/JustinDevB/BetterReplay/issues/99)).
+- 2026-12-15: Legacy JSON replays remain readable in BetterReplay 1.x; decoding will be removed in 2.0 for file and MySQL storage. No conversion tool is planned.
+
 ### Fixed
 - 2026-12-14: Prefer a recorded player when teleporting into a replay, and restore the viewer only after the initial replay teleport finishes.
 - 2026-12-14: Replay playback and seeking preserve disconnect gaps and recreate recorded players when they rejoin, without leaving stale fake players behind.

@@ -75,6 +75,8 @@ Do this right after verifying the stable release, before merging new work into `
 2. Push the branch and open a PR against `dev`. For example, title it `release: start 1.7.0 development`. This one PR records the release merge in `dev` and sets the version for the next development cycle.
 3. Once PR checks pass, choose **Create a merge commit** and add [`[skip ci]`](#skip-an-alpha-for-a-maintenance-merge) to the **final merge commit message**. This prevents a Modrinth **alpha** from publishing just because the version changed. Do not create a tag for this PR. The first later merge with an `[Unreleased]` entry can publish `1.7.0-alpha.1`.
 
+For a major-version bump, check [planned removals](DEPRECATIONS.md) before changing `pom.xml`. For `2.0.0`, complete the [legacy JSON removal checklist](DEPRECATIONS.md#legacy-json-replay-storage) and the [LZ4 removal checklist (#99)](https://github.com/JustinDevB/BetterReplay/issues/99) before or as part of the version-bump PR.
+
 ### Keep the stable history easy to read
 
 `git log --first-parent --oneline upstream/master` shows one entry per release merge while keeping the underlying development commits available. Give the merge a clear release title. If a maintainer chooses to squash a release instead, **merge `master` back into `dev` with a real merge commit afterward**; the squash copies changes without recording the shared history, so the next release PR can appear to include already-released work.

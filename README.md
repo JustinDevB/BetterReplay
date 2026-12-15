@@ -11,7 +11,7 @@ It records player and nearby entity activity on the server, stores that timeline
 - Uses FoliaLib for scheduler and teleport compatibility
 - Supports file and MySQL storage backends
 - Uses a short-lived replay-list cache for saved replay commands and API listing calls
-- New saves use finalized binary `.br` archives with Zstd-compressed payloads; legacy JSON replays and older LZ4 `.br` archives remain readable during the migration window, but pre-`v2` alpha `.br` inventory archives are intentionally unsupported
+- New saves use finalized binary `.br` archives with Zstd-compressed payloads. Legacy JSON replays and older LZ4 `.br` archives remain readable through BetterReplay 1.x; [support is scheduled for removal in 2.0](docs/DEPRECATIONS.md). Pre-`v2` alpha `.br` inventory archives are unsupported.
 
 ## How this differs from client-side replay mods
 

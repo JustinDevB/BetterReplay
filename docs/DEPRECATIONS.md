@@ -16,74 +16,31 @@ Each entry should answer:
 
 ## Active Deprecations
 
-### JSON Replay Storage Support
+### Legacy JSON Replay Storage
 
-### Status
+BetterReplay 1.x continues to read legacy `.json` and `.json.gz` replay files and JSON replay payloads stored in MySQL. New recordings use binary `.br` archives. The last stable release to save replays as JSON was `1.4.0`; the last published alpha to do so was `1.4.0-alpha.25`.
 
-- Active deprecation
+BetterReplay **2.0** will remove legacy JSON replay decoding from both storage backends. Existing JSON recordings will no longer play in 2.0. The upgrade will leave existing recordings intact. This deprecation applies to legacy replay storage; `.br` archives will still use `manifest.json`.
 
-### Scope
+No conversion tool is planned. If you still need to review a legacy JSON recording, use a compatible BetterReplay 1.x build.
 
-- legacy JSON replay files
-- legacy JSON-backed MySQL replay payloads
+Until 2.0, file storage continues to prefer the `.br` archive when both formats exist under the same replay name.
 
-### Replacement
+Removal checklist for the [2.0 version bump](REPOSITORY_WORKFLOW.md#4-open-a-pr-to-set-the-next-version-on-dev):
 
-- `.br` binary replay archives
+- Remove the legacy JSON replay reader and backend fallback paths.
+- Verify that legacy JSON recordings are rejected with a clear compatibility error and that existing Zstd `.br` archives still load on both backends.
+- Document the compatibility break in the 2.0 changelog and operator documentation.
 
-### Why this is being deprecated
+### Legacy LZ4 Replay Decoding
 
-JSON replay storage is being phased out because it is materially worse than the binary format in the areas that matter most for production replay workloads:
+BetterReplay 1.x continues to read LZ4-compressed timelines and chunks in `.br` archives stored on disk or in MySQL. New archives already use Zstd.
 
-- higher CPU cost for serialization and deserialization
-- much higher memory pressure during recording
-- slower replay startup and no efficient seek-by-tick path
-- no crash-resilient append-log model
-- weaker long-term fit for large recordings and future chunk-inclusive archives
+BetterReplay **2.0** will remove LZ4 decoding, including the frame-magic fallback for older timelines without compression metadata. Archives containing LZ4 payloads will no longer play in 2.0. The upgrade will leave existing recordings intact.
 
-### Current policy
+No conversion tool is planned. Most recordings are used for short-lived moderation review. If you still need to review an LZ4 recording, use a compatible BetterReplay 1.x build.
 
-- new recordings should be written in `.br` format
-- existing JSON replays remain readable during the transition period
-- BetterReplay should support both readers temporarily so older replay data is not immediately lost
-- when both legacy JSON and `.br` payloads exist for the same replay name, BetterReplay should prefer the `.br` archive
-
-### Migration policy
-
-- no automatic migration is planned
-- no eager migration pass is planned
-- no lazy on-load migration is planned
-- no explicit admin conversion command is currently planned
-
-This is intentional. Replay useful life is expected to be short enough that building a full migration pipeline is not worth the complexity for v1.
-
-### Removal target
-
-- Future release, date TBD
-
-### Operational impact
-
-Until JSON support is removed:
-
-- loaders must detect whether a replay is JSON or `.br`
-- file and MySQL backends may contain mixed replay formats
-- file storage should resolve mixed duplicates toward `.br` and avoid duplicate replay names in listings
-- documentation should describe JSON support as legacy compatibility, not the forward path
-
-After JSON support is removed:
-
-- the loader can reject JSON replay payloads outright
-- the codebase can drop the legacy JSON reader and associated compatibility paths
-
-### Admin guidance
-
-Server admins should treat JSON replay support as temporary compatibility only.
-
-Recommended stance:
-
-- keep old JSON replays only as long as they are operationally useful
-- do not assume long-term retention of JSON replay compatibility
-- prefer creating new replays only in the binary `.br` format
+Removal checklist: [issue #99](https://github.com/JustinDevB/BetterReplay/issues/99). The [repository workflow](REPOSITORY_WORKFLOW.md#4-open-a-pr-to-set-the-next-version-on-dev) makes this part of the 2.0 version bump.
 
 ## Planned Future Entries
 
