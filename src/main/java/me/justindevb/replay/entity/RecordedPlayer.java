@@ -33,6 +33,7 @@ public class RecordedPlayer extends RecordedEntity {
     private byte metadataFlags = 0x00;
 
     private boolean spawned = false;
+    private double pendingHealth = -1;
     private final UUID uuid;
     private UUID fakeProfileUuid;
 
@@ -60,10 +61,20 @@ public class RecordedPlayer extends RecordedEntity {
     public void spawn(Location location) {
         currentLocation = location;
         SpawnFakePlayer fakePlayer = new SpawnFakePlayer(uuid, name, location, viewer, super.fakeEntityId, () -> {
+            if (isDestroyed()) return;
             this.spawned = true;
             sendMetadata();
-        });
+            if (currentLocation != location) moveTo(currentLocation);
+            if (pendingHealth >= 0) updateHealth(pendingHealth);
+        }, () -> !isDestroyed());
         this.fakeProfileUuid = fakePlayer.getFakeUuid();
+    }
+
+    @Override
+    public void updateHealth(double health) {
+        if (health < 0) return;
+        if (spawned) super.updateHealth(health);
+        else pendingHealth = health;
     }
 
     private void sendMetadata() {

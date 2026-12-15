@@ -4,7 +4,10 @@ import me.justindevb.replay.Replay;
 import me.justindevb.replay.util.ReplayMessages;
 
 import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityStatus;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerHurtAnimation;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
@@ -57,6 +60,13 @@ public abstract class RecordedEntity {
                 PacketEvents.getAPI().getPlayerManager().sendPacket(viewer, remove);
             }
         }
+    }
+
+    public void updateHealth(double health) {
+        if (health < 0) return;
+        EntityData<Float> healthData = new EntityData<>(9, EntityDataTypes.FLOAT, (float) health);
+        PacketEvents.getAPI().getPlayerManager().sendPacket(viewer,
+                new WrapperPlayServerEntityMetadata(fakeEntityId, Collections.singletonList(healthData)));
     }
 
     public void showDamage() {

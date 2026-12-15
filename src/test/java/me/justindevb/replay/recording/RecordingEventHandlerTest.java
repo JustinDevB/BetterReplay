@@ -1,5 +1,6 @@
 package me.justindevb.replay.recording;
 
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -11,6 +12,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -446,6 +448,55 @@ class RecordingEventHandlerTest {
         TimelineEvent.EntityDeath death = (TimelineEvent.EntityDeath) builder.getTimeline().get(0);
         assertEquals(uuid.toString(), death.uuid());
         assertEquals("PLAYER", death.etype());
+    }
+
+    @Test
+    void recordPlayerPosition_skipsDeathScreenEvenWithStandingPose() {
+        Player player = mockPlayer(UUID.randomUUID());
+        when(player.isDead()).thenReturn(true);
+        when(player.getPose()).thenReturn(Pose.STANDING);
+
+        handler.recordPlayerPosition(player);
+
+        assertTrue(builder.getTimeline().isEmpty());
+    }
+
+    @Test
+    void onPlayerRespawn_recordsRestoredHealthAndActualPositionAndRefreshesGear() {
+        UUID uuid = UUID.randomUUID();
+        Player player = mockPlayer(uuid);
+        World world = mock(World.class);
+        when(tracker.isTrackedPlayer(uuid)).thenReturn(true);
+        when(player.getHealth()).thenReturn(16.0);
+        when(player.getName()).thenReturn("Steve");
+        when(player.getPose()).thenReturn(Pose.STANDING);
+        when(player.getWorld()).thenReturn(world);
+        when(world.getName()).thenReturn("arena");
+        when(player.getLocation()).thenReturn(new Location(world, 5, 64, 10, 90, 15));
+        PlayerPostRespawnEvent event = mock(PlayerPostRespawnEvent.class);
+        when(event.getPlayer()).thenReturn(player);
+
+        handler.onPlayerRespawn(event);
+
+        assertEquals(List.of(
+                new TimelineEvent.HealthUpdate(tick, uuid.toString(), "PLAYER", 16),
+                new TimelineEvent.PlayerMove(tick, uuid.toString(), "Steve", "arena", 5, 64, 10, 90, 15, "STANDING")
+        ), builder.getTimeline());
+        assertEquals(List.of(uuid), storageDirtyPlayers);
+        assertEquals(List.of(uuid), equipmentDirtyPlayers);
+    }
+
+    @Test
+    void onPlayerRespawn_ignoresUntrackedPlayer() {
+        PlayerPostRespawnEvent event = mock(PlayerPostRespawnEvent.class);
+        Player player = mockPlayer(UUID.randomUUID());
+        when(event.getPlayer()).thenReturn(player);
+
+        handler.onPlayerRespawn(event);
+
+        assertTrue(builder.getTimeline().isEmpty());
+        assertTrue(storageDirtyPlayers.isEmpty());
+        assertTrue(equipmentDirtyPlayers.isEmpty());
     }
 
     // ── PlayerQuit ────────────────────────────────────────────

@@ -40,6 +40,7 @@ In short: BetterReplay focuses on server-managed replay workflows and API-driven
 - Replay protection, retention cleanup, chunk-aware filtered export, and hidden admin diagnostics
 - Optional chunk-aware recording and playback for block baselines around recorded players
 - Playback controls with pause stepping, variable speed, and live speed feedback
+- Playback and seeking follow player deaths, respawns, disconnects, and rejoins
 - Viewer safety controls, viewer state restoration, and optional live-player vanish during playback
 - Velocity replay handoff for launching playback on a dedicated backend server and returning viewers afterward
 - ViaVersion proxy client-version details for correct replay player skin metadata on backend servers

@@ -8,7 +8,6 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
-import me.justindevb.replay.Replay;
 import me.justindevb.replay.entity.RecordedEntity;
 import me.justindevb.replay.entity.RecordedPlayer;
 import me.justindevb.replay.recording.TimelineEvent;
@@ -29,18 +28,15 @@ public class PlaybackEngine {
 
     private final Player viewer;
     private final Set<Integer> trackedEntityIds;
-    private final Set<UUID> deadEntities;
     private final Map<UUID, RecordedEntity> recordedEntities;
     private final ReplayBlockManager blockManager;
 
-    public PlaybackEngine(Player viewer, Replay replay,
+    public PlaybackEngine(Player viewer,
                           Set<Integer> trackedEntityIds,
-                          Set<UUID> deadEntities,
                           Map<UUID, RecordedEntity> recordedEntities,
                           ReplayBlockManager blockManager) {
         this.viewer = viewer;
         this.trackedEntityIds = trackedEntityIds;
-        this.deadEntities = deadEntities;
         this.recordedEntities = recordedEntities;
         this.blockManager = blockManager;
     }
@@ -86,20 +82,20 @@ public class PlaybackEngine {
             }
             case TimelineEvent.Damaged e -> {
                 entity.showDamage();
-                updateHealth(entity, e.health());
+                entity.updateHealth(e.health());
                 if (e.critical() && entity.getCurrentLocation() != null) {
                     Location location = entity.getCurrentLocation().clone().add(0, 0.9, 0);
                     viewer.spawnParticle(Particle.CRIT, location, 10, 0.25, 0.5, 0.25, 0.1);
                 }
             }
-            case TimelineEvent.HealthUpdate e -> updateHealth(entity, e.health());
+            case TimelineEvent.HealthUpdate e -> entity.updateHealth(e.health());
             case TimelineEvent.SprintToggle e -> {
                 if (entity instanceof RecordedPlayer rp) rp.updateSprint(e.sprinting());
             }
             case TimelineEvent.EntityDeath e -> {
                 entity.showDeath();
-                deadEntities.add(entity.getUuid());
                 entity.destroy();
+                trackedEntityIds.remove(entity.getFakeEntityId());
                 recordedEntities.remove(entity.getUuid());
             }
             case TimelineEvent.InventoryStorageUpdate e -> {
@@ -180,15 +176,6 @@ public class PlaybackEngine {
         PacketEvents.getAPI().getPlayerManager().sendPacket(viewer,
                 new WrapperPlayServerEntityMetadata(entity.getFakeEntityId(), Collections.singletonList(itemData)));
     }
-
-    public void updateHealth(RecordedEntity entity, double health) {
-        if (health < 0) return;
-
-        EntityData<Float> healthData = new EntityData<>(9, EntityDataTypes.FLOAT, (float) health);
-        PacketEvents.getAPI().getPlayerManager().sendPacket(viewer,
-                new WrapperPlayServerEntityMetadata(entity.getFakeEntityId(), Collections.singletonList(healthData)));
-    }
-
 
     public void spawnFakeMob(RecordedEntity entity, TimelineEvent.EntitySpawn event) {
         Location loc = new Location(Bukkit.getWorld(event.world()),

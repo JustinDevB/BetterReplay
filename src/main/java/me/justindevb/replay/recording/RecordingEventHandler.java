@@ -1,5 +1,6 @@
 package me.justindevb.replay.recording;
 
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.AbstractArrow;
@@ -486,26 +487,45 @@ public class RecordingEventHandler implements Listener {
         ));
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent e) {
-        UUID uuid = e.getPlayer().getUniqueId();
-
         Player p = e.getPlayer();
-
+        UUID uuid = p.getUniqueId();
         if (!tracker.isTrackedPlayer(uuid)) return;
 
         markStorageDirty(uuid);
         markEquipmentDirty(uuid);
 
+        Location loc = p.getLocation();
         builder.addEvent(new TimelineEvent.EntityDeath(
                 tickProvider.getTick(),
                 uuid.toString(),
                 e.getEntityType().name(),
                 p.getWorld().getName(),
-                p.getLocation().getX(),
-                p.getLocation().getY(),
-                p.getLocation().getZ()
+                loc.getX(), loc.getY(), loc.getZ()
         ));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerRespawn(PlayerPostRespawnEvent e) {
+        Player player = e.getPlayer();
+        UUID uuid = player.getUniqueId();
+        if (!tracker.isTrackedPlayer(uuid)) return;
+
+        markStorageDirty(uuid);
+        markEquipmentDirty(uuid);
+        // Record restored health before the position, even for an instant respawn in place.
+        builder.addEvent(new TimelineEvent.HealthUpdate(
+                tickProvider.getTick(), uuid.toString(), "PLAYER", player.getHealth()));
+        recordPlayerPosition(player);
+    }
+
+    public void recordPlayerPosition(Player player) {
+        if (player.isDead()) return;
+        Location loc = player.getLocation();
+        builder.addEvent(new TimelineEvent.PlayerMove(
+                tickProvider.getTick(), player.getUniqueId().toString(), player.getName(), player.getWorld().getName(),
+                loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch(), player.getPose().name()));
     }
 
     @EventHandler
