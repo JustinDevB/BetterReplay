@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 2026-12-14: Adopted Scoped Commits for new commits.
 - 2026-12-14: Oversized MySQL replay saves now log one warning with the archive size and packet limit when available, instead of a stack trace.
 
+### Fixed
+- 2026-12-14: Prefer a recorded player when teleporting into a replay, and restore the viewer only after the initial replay teleport finishes.
+
 ## [1.5.2] - 2026-11-26
 
 GitHub published `v1.5.2` as a stable release. Only `1.5.2-alpha.1` was published on Modrinth.
