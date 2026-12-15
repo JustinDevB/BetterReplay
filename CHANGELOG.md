@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - 2026-12-14: Adopted Scoped Commits for new commits.
 
+### Fixed
+- 2026-12-14: Prefer a recorded player when teleporting into a replay, and restore the viewer only after the initial replay teleport finishes.
+
 ## [1.5.2] - 2026-11-26
 
 GitHub published `v1.5.2` as a stable release. Only `1.5.2-alpha.1` was published on Modrinth.

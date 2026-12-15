@@ -63,7 +63,7 @@ A replay session is viewer-centric: one [ReplaySession.java](../src/main/java/me
 2. If the viewer already has an active session, BetterReplay transfers replay inventory and saved viewer state to the new session before stopping the old one.
 3. The viewer's live state is captured.
 4. Viewer safety rules are applied, including safety mode, vanish, and later restoration behavior.
-5. The viewer is teleported asynchronously to the first replay location.
+5. The viewer is teleported asynchronously to a player at the first recorded player tick, preferring the nearest player in the viewer's world. If there are no recorded players, the first recorded entity location is used.
 6. The replay inventory UI is shown, with pause, seek, step, speed, and stop controls.
 7. A FoliaLib timer drives the timeline tick loop, feeding events into `PlaybackEngine` and `ReplayBlockManager`.
 8. On stop, fake entities, block overlays, chunk overlays, and viewer state are restored and the session is removed from the registry.
@@ -147,7 +147,7 @@ BetterReplay has to cross async and main-thread boundaries carefully because it 
 
 - Bukkit API access must be scheduled back onto the server thread through FoliaLib when reached from async or packet threads.
 - Packet receive/send callbacks can arrive off-thread, so recording code that touches Bukkit state must reschedule safely.
-- Viewer teleports during replay startup use `teleportAsync(...)` through FoliaLib for safer Paper/Folia compatibility.
+- Viewer teleports during replay startup use `teleportAsync(...)` through FoliaLib. If stopping playback needs to restore the viewer while that teleport is pending, the restore is scheduled on the viewer's entity after the teleport completes.
 - Chunk recording and playback split Folia work by ownership: tracked-player chunk discovery and viewer packet sends run on entity tasks, while live block/chunk reads run through FoliaLib location tasks on the owning region.
 - Shared mutable state used across async work, packet listeners, and scheduled tasks must use thread-safe collections.
 - Events that have to be fired synchronously, such as `RecordingStopEvent`, are intentionally dispatched on the main thread.
