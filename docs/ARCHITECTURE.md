@@ -74,6 +74,7 @@ Playback-specific subsystems:
 - `ReplayBlockManager` handles block snapshots, break stages, and chunk-overlay coordination.
 - `ReplayInventoryUI` provides pause, seek, step, speed, and stop controls.
 - `ReplayViewerStateManager` preserves the real viewer's live-world location, mode, and flight state and can restore it after disconnect/rejoin.
+- Playback tracks recorded time separately from the next timeline event so seeks into gaps between events preserve the remaining time before playback resumes.
 
 ## Chunk capture and chunk-aware playback
 

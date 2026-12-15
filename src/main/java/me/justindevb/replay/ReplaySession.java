@@ -53,6 +53,7 @@ public class ReplaySession implements Listener, PacketListener {
     private final Set<UUID> deadEntities = new HashSet<>();
     private final Map<UUID, RecordedEntity> recordedEntities = new HashMap<>();
     private int tick = 0;
+    private int currentRecordedTick = 0;
     private boolean paused = false;
     private boolean stopped = false;
     private double playbackSpeed;
@@ -189,6 +190,11 @@ public class ReplaySession implements Listener, PacketListener {
             for (int g = 0; g < tickGroupsToProcess && tick < timeline.size(); g++) {
                 TimelineEvent firstEvent = timeline.get(tick);
                 int recordedTick = firstEvent.tick();
+                if (recordedTick > currentRecordedTick + (tick == 0 ? 0 : 1)) {
+                    currentRecordedTick++;
+                    continue;
+                }
+                currentRecordedTick = recordedTick;
 
             while (tick < timeline.size()) {
                 TimelineEvent event = timeline.get(tick);
@@ -228,9 +234,7 @@ public class ReplaySession implements Listener, PacketListener {
                 }
 
                 if (event instanceof TimelineEvent.PlayerQuit) {
-                    if (recordedEntities.get(uuid) instanceof RecordedPlayer rp) {
-                        ReplayMessages.send(viewer, "[BetterReplay] " + rp.getName() + " disconnected");
-                    }
+                    sendLifecycleMessagesForCurrentEvent(tick);
                     RecordedEntity entity = recordedEntities.remove(uuid);
                     if (entity != null) {
                         entity.destroy();
@@ -271,6 +275,7 @@ public class ReplaySession implements Listener, PacketListener {
                     recordedEntities.put(uuid, recorded);
 
                     if (recorded instanceof RecordedPlayer rp) {
+                        sendLifecycleMessagesForCurrentEvent(tick);
                         TimelineEvent.InventoryStorageUpdate storage = getInventoryStorageSnapshotForPlayer(uuid);
                         if (storage != null) {
                             rp.updateStorage(storage);
@@ -349,16 +354,13 @@ public class ReplaySession implements Listener, PacketListener {
     private void skipSeconds(int seconds) {
         if (timeline == null || timeline.isEmpty()) return;
 
-        int currentIndex = Math.max(0, Math.min(tick, timeline.size()));
-        int currentRecordedTick = currentIndex > 0 ? getRecordedTickAtIndex(currentIndex - 1) : 0;
         int maxRecordedTick = getRecordedTickAtIndex(timeline.size() - 1);
 
         int targetRecordedTick = currentRecordedTick + (seconds * 20);
         if (targetRecordedTick < 0) targetRecordedTick = 0;
         if (targetRecordedTick > maxRecordedTick) targetRecordedTick = maxRecordedTick;
 
-        int targetIndex = findTimelineIndexAfterRecordedTick(targetRecordedTick);
-        seekToIndex(targetIndex);
+        seekToRecordedTick(targetRecordedTick);
     }
 
     private void stepTick(int direction) {
@@ -381,15 +383,26 @@ public class ReplaySession implements Listener, PacketListener {
         }
     }
 
+    private void seekToRecordedTick(int targetRecordedTick) {
+        int targetIndex = findTimelineIndexAfterRecordedTick(targetRecordedTick);
+        seekToIndex(targetIndex, targetRecordedTick);
+    }
+
     private void seekToIndex(int targetIndex) {
+        int targetRecordedTick = targetIndex > 0 ? getRecordedTickAtIndex(targetIndex - 1) : 0;
+        seekToIndex(targetIndex, targetRecordedTick);
+    }
+
+    private void seekToIndex(int targetIndex, int targetRecordedTick) {
         int currentIndex = Math.max(0, Math.min(tick, timeline.size()));
         targetIndex = Math.max(0, Math.min(targetIndex, timeline.size()));
 
-        if (targetIndex == currentIndex) return;
+        if (targetIndex == currentIndex && targetRecordedTick == currentRecordedTick) return;
 
         blockManager.incrementEpoch();
 
         if (targetIndex > currentIndex) {
+            sendLifecycleMessagesForSeek(currentIndex, targetIndex);
             blockManager.applyReplayBlockChangesInRange(currentIndex, targetIndex, timeline);
         } else {
             blockManager.rebuildReplayBlockStateUntil(targetIndex, timeline);
@@ -397,7 +410,18 @@ public class ReplaySession implements Listener, PacketListener {
 
         syncEntityStatesAtIndex(targetIndex);
         tick = targetIndex;
+        currentRecordedTick = Math.max(0, Math.min(targetRecordedTick, getRecordedTickAtIndex(timeline.size() - 1)));
         sendActionBar();
+    }
+
+    private void sendLifecycleMessagesForSeek(int fromIndex, int toIndex) {
+        for (String message : collectLifecycleMessagesForSeek(timeline, fromIndex, toIndex)) {
+            viewer.sendMessage(message);
+        }
+    }
+
+    private void sendLifecycleMessagesForCurrentEvent(int eventIndex) {
+        sendLifecycleMessagesForSeek(eventIndex, eventIndex + 1);
     }
 
     static TimelineEvent findInitialReplayTeleportEvent(
@@ -460,6 +484,77 @@ public class ReplaySession implements Listener, PacketListener {
         return dx * dx + dy * dy + dz * dz;
     }
 
+    static List<String> collectLifecycleMessagesForSeek(List<TimelineEvent> timeline, int fromIndex, int toIndex) {
+        if (timeline == null || timeline.isEmpty()) return List.of();
+
+        int from = Math.max(0, Math.min(fromIndex, timeline.size()));
+        int to = Math.max(0, Math.min(toIndex, timeline.size()));
+        if (to <= from) return List.of();
+
+        int recordingStartTick = timeline.get(0).tick();
+        Map<UUID, Boolean> presentPlayers = new HashMap<>();
+        Map<UUID, String> playerNames = new HashMap<>();
+        Set<UUID> seenPlayers = new HashSet<>();
+
+        for (int i = 0; i < from; i++) {
+            TimelineEvent event = timeline.get(i);
+            UUID uuid = parseUuid(event.uuid());
+            if (uuid == null) continue;
+
+            switch (event) {
+                case TimelineEvent.PlayerMove move -> {
+                    playerNames.put(uuid, move.name() != null ? move.name() : "Unknown");
+                    presentPlayers.put(uuid, true);
+                    seenPlayers.add(uuid);
+                }
+                case TimelineEvent.PlayerQuit ignored -> presentPlayers.put(uuid, false);
+                default -> {}
+            }
+        }
+
+        List<String> messages = new ArrayList<>();
+        for (int i = from; i < to; i++) {
+            TimelineEvent event = timeline.get(i);
+            UUID uuid = parseUuid(event.uuid());
+            if (uuid == null) continue;
+
+            switch (event) {
+                case TimelineEvent.PlayerMove move -> {
+                    String name = move.name() != null ? move.name() : "Unknown";
+                    playerNames.put(uuid, name);
+
+                    boolean present = presentPlayers.getOrDefault(uuid, false);
+                    boolean rejoin = seenPlayers.contains(uuid) && !present;
+                    boolean lateJoin = !seenPlayers.contains(uuid) && move.tick() > recordingStartTick;
+                    if (!present && (rejoin || lateJoin)) {
+                        messages.add("[BetterReplay] " + name + " joined");
+                    }
+
+                    presentPlayers.put(uuid, true);
+                    seenPlayers.add(uuid);
+                }
+                case TimelineEvent.PlayerQuit ignored -> {
+                    if (presentPlayers.getOrDefault(uuid, false)) {
+                        messages.add("[BetterReplay] " + playerNames.getOrDefault(uuid, uuid.toString()) + " disconnected");
+                    }
+                    presentPlayers.put(uuid, false);
+                }
+                default -> {}
+            }
+        }
+
+        return messages;
+    }
+
+    private static UUID parseUuid(String uuidStr) {
+        if (uuidStr == null) return null;
+        try {
+            return UUID.fromString(uuidStr);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     private void syncEntityStatesAtIndex(int targetIndex) {
         Map<UUID, TimelineEvent> firstEventByUUID = new LinkedHashMap<>();
         Map<UUID, TimelineEvent> creationEventByUUID = collectEntityCreationEventsForSeek(timeline, targetIndex);
@@ -485,8 +580,19 @@ public class ReplaySession implements Listener, PacketListener {
             firstEventByUUID.putIfAbsent(uuid, event);
 
             switch (event) {
-                case TimelineEvent.PlayerMove ignored2 -> lastLocationByUUID.put(uuid, event);
-                case TimelineEvent.EntityMove ignored2 -> lastLocationByUUID.put(uuid, event);
+                case TimelineEvent.PlayerMove ignored2 -> {
+                    lastLocationByUUID.put(uuid, event);
+                    shouldHaveQuitAtTarget.remove(uuid);
+                    shouldBeDeadAtTarget.remove(uuid);
+                }
+                case TimelineEvent.EntityMove ignored2 -> {
+                    lastLocationByUUID.put(uuid, event);
+                    shouldBeDeadAtTarget.remove(uuid);
+                }
+                case TimelineEvent.EntitySpawn ignored2 -> {
+                    lastLocationByUUID.put(uuid, event);
+                    shouldBeDeadAtTarget.remove(uuid);
+                }
                 case TimelineEvent.InventoryStorageUpdate inv -> lastInventoryByUUID.put(uuid, inv);
                 case TimelineEvent.EquipmentStateUpdate equipment -> lastEquipmentByUUID.put(uuid, equipment);
                 case TimelineEvent.Damaged damage -> {
@@ -575,12 +681,15 @@ public class ReplaySession implements Listener, PacketListener {
         int end = Math.min(targetIndex, timeline.size());
         for (int i = 0; i < end; i++) {
             TimelineEvent event = timeline.get(i);
-            if (!isEntityCreationEvent(event)) continue;
-
             String uuidStr = event.uuid();
             if (uuidStr == null) continue;
             try {
-                creationEventByUUID.putIfAbsent(UUID.fromString(uuidStr), event);
+                UUID uuid = UUID.fromString(uuidStr);
+                if (event instanceof TimelineEvent.PlayerQuit || event instanceof TimelineEvent.EntityDeath) {
+                    creationEventByUUID.remove(uuid);
+                } else if (isEntityCreationEvent(event)) {
+                    creationEventByUUID.putIfAbsent(uuid, event);
+                }
             } catch (IllegalArgumentException ignored) {
             }
         }
@@ -724,7 +833,6 @@ public class ReplaySession implements Listener, PacketListener {
     }
 
     private void sendActionBar() {
-        int currentRecordedTick = tick > 0 ? getRecordedTickAtIndex(tick - 1) : 0;
         int totalRecordedTicks = getRecordedTickAtIndex(timeline.size() - 1);
         String current = formatTime(currentRecordedTick);
         String total = formatTime(totalRecordedTicks);

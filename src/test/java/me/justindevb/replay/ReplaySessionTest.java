@@ -58,6 +58,25 @@ class ReplaySessionTest {
     }
 
     @Test
+    void collectEntityCreationEventsForSeek_usesRejoinMoveAfterQuit() {
+        UUID uuid = UUID.randomUUID();
+        String uuidString = uuid.toString();
+        TimelineEvent.PlayerMove initialJoin = new TimelineEvent.PlayerMove(
+                0, uuidString, "Steve", "world", 1.0, 64.0, 1.0, 0.0f, 0.0f, "STANDING");
+        TimelineEvent.PlayerMove rejoin = new TimelineEvent.PlayerMove(
+                40, uuidString, "Steve", "world", 10.0, 64.0, 10.0, 0.0f, 0.0f, "STANDING");
+
+        List<TimelineEvent> timeline = List.of(
+                initialJoin,
+                new TimelineEvent.PlayerQuit(20, uuidString),
+                rejoin);
+
+        Map<UUID, TimelineEvent> creationEvents = ReplaySession.collectEntityCreationEventsForSeek(timeline, timeline.size());
+
+        assertSame(rejoin, creationEvents.get(uuid));
+    }
+
+    @Test
     void findInitialReplayTeleportEvent_prefersNearestPlayerAtFirstPlayerTick() {
         TimelineEvent.EntitySpawn nearbyEntity = new TimelineEvent.EntitySpawn(
                 0, UUID.randomUUID().toString(), "ZOMBIE", "world", 1.0, 64.0, 1.0);
@@ -103,6 +122,110 @@ class ReplaySessionTest {
         TimelineEvent selected = ReplaySession.findInitialReplayTeleportEvent(timeline, "world", 0.0, 64.0, 0.0);
 
         assertSame(firstEntity, selected);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_reportsLateJoin() {
+        UUID initialUuid = UUID.randomUUID();
+        UUID lateUuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, initialUuid, "Steve"),
+                playerMove(40, lateUuid, "Alex"));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 0, timeline.size());
+
+        assertEquals(List.of("[BetterReplay] Alex joined"), messages);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_reportsLateJoinForSingleEventRange() {
+        UUID initialUuid = UUID.randomUUID();
+        UUID lateUuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, initialUuid, "Steve"),
+                playerMove(40, lateUuid, "Alex"));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 1, 2);
+
+        assertEquals(List.of("[BetterReplay] Alex joined"), messages);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_reportsDisconnectWithLastKnownName() {
+        UUID uuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, uuid, "Steve"),
+                new TimelineEvent.PlayerQuit(20, uuid.toString()));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 1, timeline.size());
+
+        assertEquals(List.of("[BetterReplay] Steve disconnected"), messages);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_reportsDisconnectForSingleEventRange() {
+        UUID uuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, uuid, "Steve"),
+                new TimelineEvent.PlayerQuit(20, uuid.toString()));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 1, 2);
+
+        assertEquals(List.of("[BetterReplay] Steve disconnected"), messages);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_ignoresInitialPlayersAtRecordingStart() {
+        UUID uuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(playerMove(0, uuid, "Steve"));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 0, timeline.size());
+
+        assertTrue(messages.isEmpty());
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_reportsRejoinAfterQuit() {
+        UUID uuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, uuid, "Steve"),
+                new TimelineEvent.PlayerQuit(20, uuid.toString()),
+                playerMove(40, uuid, "Steve"));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 1, timeline.size());
+
+        assertEquals(List.of(
+                "[BetterReplay] Steve disconnected",
+                "[BetterReplay] Steve joined"), messages);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_reportsRejoinForSingleEventRange() {
+        UUID uuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, uuid, "Steve"),
+                new TimelineEvent.PlayerQuit(20, uuid.toString()),
+                playerMove(40, uuid, "Steve"));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, 2, 3);
+
+        assertEquals(List.of("[BetterReplay] Steve joined"), messages);
+    }
+
+    @Test
+    void collectLifecycleMessagesForSeek_ignoresBackwardRanges() {
+        UUID uuid = UUID.randomUUID();
+        List<TimelineEvent> timeline = List.of(
+                playerMove(0, uuid, "Steve"),
+                new TimelineEvent.PlayerQuit(20, uuid.toString()));
+
+        List<String> messages = ReplaySession.collectLifecycleMessagesForSeek(timeline, timeline.size(), 0);
+
+        assertTrue(messages.isEmpty());
+    }
+
+    private TimelineEvent.PlayerMove playerMove(int tick, UUID uuid, String name) {
+        return playerMove(tick, uuid, name, "world", 1.0, 64.0, 1.0);
     }
 
     private TimelineEvent.PlayerMove playerMove(
