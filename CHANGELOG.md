@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- Version bump to 1.5.2
+
+## [1.5.2] - 2026-11-26
+
+GitHub published `v1.5.2` as a stable release. Only `1.5.2-alpha.1` was published on Modrinth.
+
+### Changed
+- 2026-11-25: Recording now reuses serialized item data for unchanged inventory and equipment slots, reducing the work needed to capture each snapshot (#105)
 
 ## [1.5.1] - 2026-08-30
 
@@ -178,7 +184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Item drop recording from player inventory
 - Initial commit with base plugin structure
 
-[Unreleased]: https://github.com/JustinDevB/BetterReplay/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/JustinDevB/BetterReplay/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/JustinDevB/BetterReplay/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/JustinDevB/BetterReplay/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/JustinDevB/BetterReplay/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/JustinDevB/BetterReplay/compare/v1.3.0...v1.4.0
