@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - 2026-12-14: Prefer a recorded player when teleporting into a replay, and restore the viewer only after the initial replay teleport finishes.
 - 2026-12-14: Replay playback and seeking preserve disconnect gaps and recreate recorded players when they rejoin, without leaving stale fake players behind.
+- 2026-12-14: Players reappear after respawning during playback and seeking, with best-effort respawn detection for older recordings ([#108](https://github.com/JustinDevB/BetterReplay/issues/108)).
 
 ## [1.5.2] - 2026-11-26
 

@@ -50,6 +50,7 @@ Recording starts at the `/replay start` command or through the public `ReplayMan
 Important recording characteristics:
 
 - Held-item swaps, equipment snapshots, and storage inventory snapshots are captured as dedicated event types.
+- Position sampling skips dead players. Paper's `PlayerPostRespawnEvent` records a `HealthUpdate` followed by a `PlayerMove` at the actual respawn position and marks equipment and storage for refresh. Both records use the existing archive format.
 - New binary archives store equipment and storage payloads as separate raw-byte records.
 - New binary archives compress finalized timeline and chunk payloads with Zstd level 1; older LZ4 payloads remain readable through manifest metadata or frame magic detection.
 - Legacy JSON replays can still be read during the migration window, but new saves are finalized as `.br` archives.
@@ -75,6 +76,7 @@ Playback-specific subsystems:
 - `ReplayInventoryUI` provides pause, seek, step, speed, and stop controls.
 - `ReplayViewerStateManager` preserves the real viewer's live-world location, mode, and flight state and can restore it after disconnect/rejoin.
 - Playback tracks recorded time separately from the next timeline event so seeks into gaps between events preserve the remaining time before playback resumes.
+- [ReplayEntityState.java](../src/main/java/me/justindevb/replay/ReplayEntityState.java) tracks each UUID during playback and seek reconstruction. Death ends the current fake entity's life and clears its health. The next life uses the latest inventory and equipment. Restored health allows an immediate respawn in place. For older recordings, playback ignores `DYING` samples and infers a respawn from a later change of pose out of `DYING`, position, or world. An in-place respawn with no such signal can remain hidden until the player moves.
 
 ## Chunk capture and chunk-aware playback
 

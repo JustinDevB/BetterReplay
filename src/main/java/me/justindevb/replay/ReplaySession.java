@@ -21,7 +21,6 @@ import me.justindevb.replay.playback.ReplayViewerState;
 import me.justindevb.replay.playback.ReplayViewerStateManager;
 import me.justindevb.replay.recording.TimelineEvent;
 import me.justindevb.replay.storage.ReplayPlaybackData;
-import me.justindevb.replay.util.ReplayMessages;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.*;
@@ -50,7 +49,7 @@ public class ReplaySession implements Listener, PacketListener {
     private List<TimelineEvent> timeline;
     private final ReplayChunkData chunkData;
     private final Set<Integer> trackedEntityIds = new HashSet<>();
-    private final Set<UUID> deadEntities = new HashSet<>();
+    private Map<UUID, ReplayEntityState> entityStates = new HashMap<>();
     private final Map<UUID, RecordedEntity> recordedEntities = new HashMap<>();
     private int tick = 0;
     private int currentRecordedTick = 0;
@@ -89,7 +88,7 @@ public class ReplaySession implements Listener, PacketListener {
         this.viewerStateManager = replay.getReplayViewerStateManager();
 
         this.blockManager = new ReplayBlockManager(viewer, replay, chunkData);
-        this.playbackEngine = new PlaybackEngine(viewer, replay, trackedEntityIds, deadEntities, recordedEntities, blockManager);
+        this.playbackEngine = new PlaybackEngine(viewer, trackedEntityIds, recordedEntities, blockManager);
         this.inventoryUI = new ReplayInventoryUI(replay, viewer, () -> recordedEntities, new ReplayInventoryUI.SessionControl() {
             @Override public void togglePause() {
                 paused = !paused;
@@ -188,111 +187,82 @@ public class ReplaySession implements Listener, PacketListener {
             accumulatedTicks -= tickGroupsToProcess;
 
             for (int g = 0; g < tickGroupsToProcess && tick < timeline.size(); g++) {
-                TimelineEvent firstEvent = timeline.get(tick);
-                int recordedTick = firstEvent.tick();
-                if (recordedTick > currentRecordedTick + (tick == 0 ? 0 : 1)) {
-                    currentRecordedTick++;
-                    continue;
-                }
-                currentRecordedTick = recordedTick;
-
-            while (tick < timeline.size()) {
-                TimelineEvent event = timeline.get(tick);
-                int eventTick = event.tick();
-                if (eventTick != recordedTick) break;
-
-                if (event instanceof TimelineEvent.BlockBreakStage bbs) {
-                    blockManager.showGlobalBlockBreakStage(bbs);
-                    tick++;
-                    continue;
-                }
-
-                if (event instanceof TimelineEvent.SoundEffect sound) {
-                    playbackEngine.playSound(sound);
-                    tick++;
-                    continue;
-                }
-
-                if (event instanceof TimelineEvent.SplashPotionImpact impact) {
-                    playbackEngine.playSplashPotionImpact(impact);
-                    tick++;
-                    continue;
-                }
-
-                String uuidStr = event.uuid();
-                if (uuidStr == null) {
-                    tick++;
-                    continue;
-                }
-
-                UUID uuid;
-                try {
-                    uuid = UUID.fromString(uuidStr);
-                } catch (IllegalArgumentException ex) {
-                    tick++;
-                    continue;
-                }
-
-                if (event instanceof TimelineEvent.PlayerQuit) {
-                    sendLifecycleMessagesForCurrentEvent(tick);
-                    RecordedEntity entity = recordedEntities.remove(uuid);
-                    if (entity != null) {
-                        entity.destroy();
-                        trackedEntityIds.remove(entity.getFakeEntityId());
-                    }
-                    tick++;
-                    continue;
-                }
-
-                if (deadEntities.contains(uuid)
-                        && (event instanceof TimelineEvent.PlayerMove || event instanceof TimelineEvent.EntityMove)) {
-                    tick++;
-                    continue;
-                }
-
-                RecordedEntity recorded = recordedEntities.get(uuid);
-
-                if (recorded != null && recorded.isDestroyed()) {
-                    recordedEntities.remove(uuid);
-                    tick++;
-                    continue;
-                }
-
-                if (recorded == null) {
-                    Location initialLoc = locationFromEvent(event);
-                    if (initialLoc == null) {
-                        tick++;
-                        continue;
-                    }
-
-                    recorded = RecordedEntityFactory.create(event, viewer);
-                    if (recorded == null) {
-                        tick++;
-                        continue;
-                    }
-
-                    recorded.spawn(initialLoc);
-                    recordedEntities.put(uuid, recorded);
-
-                    if (recorded instanceof RecordedPlayer rp) {
-                        sendLifecycleMessagesForCurrentEvent(tick);
-                        TimelineEvent.InventoryStorageUpdate storage = getInventoryStorageSnapshotForPlayer(uuid);
-                        if (storage != null) {
-                            rp.updateStorage(storage);
-                        }
-                        TimelineEvent.EquipmentStateUpdate equipment = getEquipmentStateForPlayer(uuid);
-                        if (equipment != null) {
-                            rp.updateEquipment(equipment);
-                        }
-                    }
-                }
-
-                playbackEngine.handleEvent(recorded, event);
-                tick++;
-            }
+                playNextTick();
             }
             sendActionBar();
         }, 1L, 1L);
+    }
+
+    void playNextTick() {
+        if (tick >= timeline.size()) return;
+        int recordedTick = timeline.get(tick).tick();
+        if (recordedTick > currentRecordedTick + (tick == 0 ? 0 : 1)) {
+            currentRecordedTick++;
+            return;
+        }
+        currentRecordedTick = recordedTick;
+        while (tick < timeline.size() && timeline.get(tick).tick() == recordedTick) {
+            switch (timeline.get(tick)) {
+                case TimelineEvent.BlockBreakStage stage -> blockManager.showGlobalBlockBreakStage(stage);
+                case TimelineEvent.SoundEffect sound -> playbackEngine.playSound(sound);
+                case TimelineEvent.SplashPotionImpact impact -> playbackEngine.playSplashPotionImpact(impact);
+                default -> playEntityEvent(timeline.get(tick));
+            }
+            tick++;
+        }
+    }
+
+    private void playEntityEvent(TimelineEvent event) {
+        UUID uuid = parseUuid(event.uuid());
+        if (uuid == null) return;
+
+        ReplayEntityState state = entityStates.computeIfAbsent(uuid, ignored -> new ReplayEntityState());
+        boolean wasDead = state.isDead();
+        if (!state.apply(event)) return;
+        if (event instanceof TimelineEvent.PlayerQuit) {
+            sendLifecycleMessagesForCurrentEvent(tick);
+            removeEntity(uuid);
+            return;
+        }
+
+        RecordedEntity recorded = recordedEntities.get(uuid);
+        if (recorded == null) {
+            if (!isEntityCreationEvent(event)) return;
+            recorded = spawnEntity(uuid, state);
+            if (recorded == null) return;
+            if (recorded instanceof RecordedPlayer && !wasDead) sendLifecycleMessagesForCurrentEvent(tick);
+            restoreEntityState(recorded, state);
+        }
+        playbackEngine.handleEvent(recorded, event);
+    }
+
+    private RecordedEntity spawnEntity(UUID uuid, ReplayEntityState state) {
+        Location loc = locationFromEvent(state.location());
+        if (loc == null) return null;
+        RecordedEntity entity = RecordedEntityFactory.create(state.creation(), viewer);
+        if (entity == null) return null;
+        entity.spawn(loc);
+        recordedEntities.put(uuid, entity);
+        trackedEntityIds.add(entity.getFakeEntityId());
+        return entity;
+    }
+
+    private void restoreEntityState(RecordedEntity entity, ReplayEntityState state) {
+        if (entity instanceof RecordedPlayer player) {
+            if (state.storage() != null) player.updateStorage(state.storage());
+            if (state.equipment() != null) player.updateEquipment(state.equipment());
+            player.updateHealth(state.health() != null ? state.health() : 20.0);
+        } else if (state.health() != null) {
+            entity.updateHealth(state.health());
+        }
+    }
+
+    private void removeEntity(UUID uuid) {
+        RecordedEntity entity = recordedEntities.remove(uuid);
+        if (entity != null) {
+            entity.destroy();
+            trackedEntityIds.remove(entity.getFakeEntityId());
+        }
     }
 
     public void stop() {
@@ -383,7 +353,7 @@ public class ReplaySession implements Listener, PacketListener {
         }
     }
 
-    private void seekToRecordedTick(int targetRecordedTick) {
+    void seekToRecordedTick(int targetRecordedTick) {
         int targetIndex = findTimelineIndexAfterRecordedTick(targetRecordedTick);
         seekToIndex(targetIndex, targetRecordedTick);
     }
@@ -556,144 +526,38 @@ public class ReplaySession implements Listener, PacketListener {
     }
 
     private void syncEntityStatesAtIndex(int targetIndex) {
-        Map<UUID, TimelineEvent> firstEventByUUID = new LinkedHashMap<>();
-        Map<UUID, TimelineEvent> creationEventByUUID = collectEntityCreationEventsForSeek(timeline, targetIndex);
-        Map<UUID, TimelineEvent> lastLocationByUUID = new LinkedHashMap<>();
-        Map<UUID, TimelineEvent.InventoryStorageUpdate> lastInventoryByUUID = new LinkedHashMap<>();
-        Map<UUID, TimelineEvent.EquipmentStateUpdate> lastEquipmentByUUID = new LinkedHashMap<>();
-        Map<UUID, Double> lastHealthByUUID = new LinkedHashMap<>();
-        Set<UUID> shouldHaveQuitAtTarget = new HashSet<>();
-        Set<UUID> shouldBeDeadAtTarget = new HashSet<>();
-
-        int end = Math.min(targetIndex, timeline.size());
-        for (int i = 0; i < end; i++) {
-            TimelineEvent event = timeline.get(i);
-            String uuidStr = event.uuid();
-            if (uuidStr == null) continue;
-            UUID uuid;
-            try {
-                uuid = UUID.fromString(uuidStr);
-            } catch (IllegalArgumentException ignored) {
-                continue;
-            }
-
-            firstEventByUUID.putIfAbsent(uuid, event);
-
-            switch (event) {
-                case TimelineEvent.PlayerMove ignored2 -> {
-                    lastLocationByUUID.put(uuid, event);
-                    shouldHaveQuitAtTarget.remove(uuid);
-                    shouldBeDeadAtTarget.remove(uuid);
-                }
-                case TimelineEvent.EntityMove ignored2 -> {
-                    lastLocationByUUID.put(uuid, event);
-                    shouldBeDeadAtTarget.remove(uuid);
-                }
-                case TimelineEvent.EntitySpawn ignored2 -> {
-                    lastLocationByUUID.put(uuid, event);
-                    shouldBeDeadAtTarget.remove(uuid);
-                }
-                case TimelineEvent.InventoryStorageUpdate inv -> lastInventoryByUUID.put(uuid, inv);
-                case TimelineEvent.EquipmentStateUpdate equipment -> lastEquipmentByUUID.put(uuid, equipment);
-                case TimelineEvent.Damaged damage -> {
-                    if (damage.health() >= 0) lastHealthByUUID.put(uuid, damage.health());
-                }
-                case TimelineEvent.HealthUpdate health -> lastHealthByUUID.put(uuid, health.health());
-                case TimelineEvent.PlayerQuit ignored2 -> shouldHaveQuitAtTarget.add(uuid);
-                case TimelineEvent.EntityDeath ignored2 -> shouldBeDeadAtTarget.add(uuid);
-                default -> {}
-            }
-        }
-
-        deadEntities.clear();
-        deadEntities.addAll(shouldBeDeadAtTarget);
-
-        Set<UUID> shouldExistAtTarget = new HashSet<>(firstEventByUUID.keySet());
-        shouldExistAtTarget.removeAll(shouldHaveQuitAtTarget);
-        shouldExistAtTarget.removeAll(shouldBeDeadAtTarget);
-
+        Map<UUID, ReplayEntityState> target = collectEntityStatesForSeek(timeline, targetIndex);
         for (UUID uuid : new HashSet<>(recordedEntities.keySet())) {
-            if (!shouldExistAtTarget.contains(uuid)) {
-                RecordedEntity entity = recordedEntities.remove(uuid);
-                if (entity != null) {
-                    entity.destroy();
-                    trackedEntityIds.remove(entity.getFakeEntityId());
-                }
-            }
+            ReplayEntityState next = target.get(uuid);
+            // A seek can jump directly between lives, without displaying the death or quit.
+            if (next == null || next.creation() != entityStates.get(uuid).creation()) removeEntity(uuid);
         }
+        entityStates = target;
 
-        for (UUID uuid : shouldExistAtTarget) {
-            if (recordedEntities.containsKey(uuid)) continue;
-            if (!lastLocationByUUID.containsKey(uuid)) continue;
-
-            TimelineEvent firstEvent = creationEventByUUID.get(uuid);
-            if (firstEvent == null) continue;
-            TimelineEvent locEvent = lastLocationByUUID.get(uuid);
-
-            Location loc = locationFromEvent(locEvent);
-            if (loc == null) continue;
-
-            RecordedEntity entity = RecordedEntityFactory.create(firstEvent, viewer);
-            if (entity == null) continue;
-
-            entity.spawn(loc);
-            recordedEntities.put(uuid, entity);
-            trackedEntityIds.add(entity.getFakeEntityId());
-        }
-
-        for (Map.Entry<UUID, TimelineEvent> entry : lastLocationByUUID.entrySet()) {
+        for (Map.Entry<UUID, ReplayEntityState> entry : target.entrySet()) {
+            ReplayEntityState state = entry.getValue();
+            if (state.location() == null) continue;
             RecordedEntity entity = recordedEntities.get(entry.getKey());
-            if (entity == null) continue;
-            Location loc = locationFromEvent(entry.getValue());
-            if (loc == null) continue;
-            entity.moveTo(loc);
-        }
-
-        for (Map.Entry<UUID, TimelineEvent.InventoryStorageUpdate> entry : lastInventoryByUUID.entrySet()) {
-            RecordedEntity entity = recordedEntities.get(entry.getKey());
-            if (entity instanceof RecordedPlayer rp) {
-                rp.updateStorage(entry.getValue());
+            if (entity == null) {
+                entity = spawnEntity(entry.getKey(), state);
+                if (entity == null) continue;
+            } else {
+                Location loc = locationFromEvent(state.location());
+                if (loc != null) entity.moveTo(loc);
             }
-        }
-
-        for (Map.Entry<UUID, TimelineEvent.EquipmentStateUpdate> entry : lastEquipmentByUUID.entrySet()) {
-            RecordedEntity entity = recordedEntities.get(entry.getKey());
-            if (entity instanceof RecordedPlayer rp) {
-                rp.updateEquipment(entry.getValue());
-            }
-        }
-
-        for (Map.Entry<UUID, RecordedEntity> entry : recordedEntities.entrySet()) {
-            RecordedEntity entity = entry.getValue();
-            if (entity instanceof RecordedPlayer) {
-                // Reset stale client health before applying the state at the seek target.
-                playbackEngine.updateHealth(entity, 20.0);
-            }
-            Double health = lastHealthByUUID.get(entry.getKey());
-            if (health != null) {
-                playbackEngine.updateHealth(entity, health);
-            }
+            restoreEntityState(entity, state);
         }
     }
 
-    static Map<UUID, TimelineEvent> collectEntityCreationEventsForSeek(List<TimelineEvent> timeline, int targetIndex) {
-        Map<UUID, TimelineEvent> creationEventByUUID = new LinkedHashMap<>();
+    static Map<UUID, ReplayEntityState> collectEntityStatesForSeek(List<TimelineEvent> timeline, int targetIndex) {
+        Map<UUID, ReplayEntityState> states = new LinkedHashMap<>();
         int end = Math.min(targetIndex, timeline.size());
         for (int i = 0; i < end; i++) {
             TimelineEvent event = timeline.get(i);
-            String uuidStr = event.uuid();
-            if (uuidStr == null) continue;
-            try {
-                UUID uuid = UUID.fromString(uuidStr);
-                if (event instanceof TimelineEvent.PlayerQuit || event instanceof TimelineEvent.EntityDeath) {
-                    creationEventByUUID.remove(uuid);
-                } else if (isEntityCreationEvent(event)) {
-                    creationEventByUUID.putIfAbsent(uuid, event);
-                }
-            } catch (IllegalArgumentException ignored) {
-            }
+            UUID uuid = parseUuid(event.uuid());
+            if (uuid != null) states.computeIfAbsent(uuid, ignored -> new ReplayEntityState()).apply(event);
         }
-        return creationEventByUUID;
+        return states;
     }
 
     private static boolean isEntityCreationEvent(TimelineEvent event) {
@@ -710,28 +574,6 @@ public class ReplaySession implements Listener, PacketListener {
             PacketEvents.getAPI().getPlayerManager().sendPacket(viewer, destroy);
         }
         trackedEntityIds.clear();
-    }
-
-    private TimelineEvent.InventoryStorageUpdate getInventoryStorageSnapshotForPlayer(UUID uuid) {
-        String uuidStr = uuid.toString();
-        for (TimelineEvent event : timeline) {
-            if (event instanceof TimelineEvent.InventoryStorageUpdate inv
-                    && uuidStr.equals(inv.uuid())) {
-                return inv;
-            }
-        }
-        return null;
-    }
-
-    private TimelineEvent.EquipmentStateUpdate getEquipmentStateForPlayer(UUID uuid) {
-        String uuidStr = uuid.toString();
-        for (TimelineEvent event : timeline) {
-            if (event instanceof TimelineEvent.EquipmentStateUpdate equipment
-                    && uuidStr.equals(equipment.uuid())) {
-                return equipment;
-            }
-        }
-        return null;
     }
 
     private int getRecordedTickAtIndex(int index) {

@@ -31,7 +31,6 @@ import me.justindevb.replay.storage.binary.BinaryReplayAppendLogWriter;
 import me.justindevb.replay.storage.binary.BinaryPacketFriendlyChunkPayloadCodec;
 import me.justindevb.replay.storage.binary.BinaryChunkTempRegionFileWriter;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -164,19 +163,7 @@ public class RecordingSession {
 
         for (UUID uuid : tracker.getTrackedPlayers()) {
             Player p = Bukkit.getPlayer(uuid);
-            if (p == null || !p.isOnline()) continue;
-
-            Location loc = p.getLocation();
-
-            builder.addEvent(new TimelineEvent.PlayerMove(
-                    tick,
-                    uuid.toString(),
-                    p.getName(),
-                    p.getWorld().getName(),
-                    loc.getX(), loc.getY(), loc.getZ(),
-                    loc.getYaw(), loc.getPitch(),
-                    p.getPose().name()
-            ));
+            if (p != null && p.isOnline()) eventHandler.recordPlayerPosition(p);
         }
 
         for (Map.Entry<UUID, EntityType> entry : tracker.getTrackedEntities().entrySet()) {
