@@ -15,8 +15,11 @@ import org.bukkit.entity.Player;
 import java.io.File;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 
@@ -103,20 +106,27 @@ public class ReplayManagerImpl implements ReplayManager {
                             });
                 })
                 .exceptionally(ex -> {
-                    Throwable cause = ex;
-                    while (cause instanceof java.util.concurrent.CompletionException && cause.getCause() != null) {
-                        cause = cause.getCause();
-                    }
-                    if (cause instanceof VersionUtil.ReplayVersionMismatchException mismatch) {
-                    	runForPlayer(viewer,(() -> ReplayMessages.send(viewer, "§cThis recording requires BetterReplay v"
+                    var mismatch = findVersionMismatch(ex);
+                    if (mismatch != null) {
+                        runForPlayer(viewer, () -> ReplayMessages.send(viewer, "§cThis recording requires BetterReplay v"
                                 + mismatch.getRequiredVersion() + "+. You are running v"
-                                + mismatch.getRunningVersion() + ".")));
+                                + mismatch.getRunningVersion() + "."));
                     } else {
-                        replay.getLogger().log(java.util.logging.Level.SEVERE, "Failed to start replay: " + replayName, ex);
-                        runForPlayer(viewer,(() -> ReplayMessages.send(viewer, "§cFailed to start replay: " + replayName)));
+                        replay.getLogger().log(Level.SEVERE, "Failed to start replay: " + replayName, ex);
+                        runForPlayer(viewer, () -> ReplayMessages.send(viewer, "§cFailed to start replay: " + replayName));
                     }
                     return Optional.empty();
                 });
+    }
+
+    private static VersionUtil.ReplayVersionMismatchException findVersionMismatch(Throwable failure) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+            if (cause instanceof VersionUtil.ReplayVersionMismatchException mismatch) {
+                return mismatch;
+            }
+        }
+        return null;
     }
 
     private void runForPlayer(Player player, Runnable task) {
